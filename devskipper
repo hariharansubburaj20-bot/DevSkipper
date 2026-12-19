@@ -1,0 +1,11 @@
+#!/bin/sh
+set -eu
+root=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
+jar="$root/target/devskipper.jar"
+if [ -f "$root/devskipper.jar" ]; then jar="$root/devskipper.jar"; fi
+if [ ! -r "$jar" ]; then
+  echo "Build DevSkipper first with ./mvnw package using JDK 21." >&2
+  exit 1
+fi
+java_home=${DEVSKIPPER_JAVA_HOME:-${JAVA_HOME:-}}
+exec "${java_home:+$java_home/bin/}java" -jar "$jar" "$@"

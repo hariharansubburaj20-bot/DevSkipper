@@ -1,0 +1,34 @@
+name: Verify CLI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5.7.0
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      - name: Test with Docker Compose
+        env:
+          DEVSKIPPER_DOCKER_TEST: '1'
+        run: ./mvnw -B -ntp clean verify
+      - name: Check the packaged CLI
+        run: |
+          ./devskipper --version
+          ./devskipper -C examples/trading plan trade-service
+          git diff --exit-code

@@ -1,0 +1,40 @@
+name: Draft CLI release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    uses: ./.github/workflows/ci.yml
+
+  draft:
+    needs: checks
+    runs-on: windows-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5.7.0
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      - name: Build and verify versioned assets
+        shell: pwsh
+        run: ./scripts/package-windows.ps1 -ExpectedTag $env:GITHUB_REF_NAME
+      - name: Prepare GitHub release for review
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $tag = $env:GITHUB_REF_NAME
+          $dir = "dist/$tag"
+          $assets = (Get-ChildItem -LiteralPath $dir -File | Where-Object { $_.Name -ne 'release-notes.md' }).FullName
+          gh release create $tag --verify-tag --draft --title "DevSkipper $tag" --notes-file "$dir/release-notes.md" @assets

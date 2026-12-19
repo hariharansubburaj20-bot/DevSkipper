@@ -1,0 +1,12 @@
+* text=auto
+devskipper text eol=lf
+mvnw text eol=lf
+*.cmd text eol=crlf
+*.java text eol=lf
+*.sh text eol=lf
+*.ps1 text eol=lf
+*.yml text eol=lf
+*.yaml text eol=lf
+*.md text eol=lf
+*.xml text eol=lf
+LICENSE text eol=lf

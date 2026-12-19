@@ -1,0 +1,120 @@
+# DevSkipper
+
+Run a single local microservice with its required Compose dependencies. Inspect the startup order first, check the environment and release just the containers that workflow started.
+
+[MIT license](LICENSE) · [Changelog](CHANGELOG.md) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md)
+
+## Quick start from a checkout
+
+Use JDK 21 to run the included example offline. On Windows, run the corresponding commands with `.\mvnw.cmd` and `.\devskipper.cmd`.
+
+```sh
+./mvnw -B -ntp clean verify
+./devskipper -C examples/trading init
+./devskipper -C examples/trading plan trade-service
+```
+
+## Try the Windows build
+
+Extract the whole ZIP, then double-click **Try DevSkipper.cmd**. This opens a terminal in the included example and shows a read-only preview. The portable Windows x64 build includes a Java runtime. No installer or global Java change is needed.
+
+You can also open PowerShell in the extracted DevSkipper folder and run the following commands. From the source checkout, substitute `.\devskipper.cmd` for `.\DevSkipper.exe` after building.
+
+```powershell
+.\DevSkipper.exe -C examples\trading init --details
+.\DevSkipper.exe -C examples\trading plan trade-service
+```
+
+Expected startup order
+
+```text
+STEP  SERVICE        WAIT FOR  NEEDS
+1     postgres       healthy   -
+2     kafka          healthy   -
+3     trade-service  healthy   postgres, kafka
+```
+
+To run the demo, start Docker Desktop in Linux container mode. The first run downloads public images and builds the included Spring Boot application, which can take a few minutes. Only the application publishes a host port. The sample password is for this isolated demo.
+
+```powershell
+.\DevSkipper.exe -C examples\trading doctor
+.\DevSkipper.exe -C examples\trading up trade-service
+.\DevSkipper.exe -C examples\trading status
+Invoke-RestMethod http://127.0.0.1:18080/
+Invoke-RestMethod http://127.0.0.1:18080/actuator/health
+.\DevSkipper.exe -C examples\trading logs --all --tail 5
+.\DevSkipper.exe -C examples\trading restart trade-service
+.\DevSkipper.exe -C examples\trading down trade-service
+```
+
+The root endpoint queries PostgreSQL for the database name and Kafka for the broker count. Expect `trades` and `1`. Actuator should return `UP`. If port 18080 is occupied, set `$env:TRADE_PORT = '18081'` before the first run and use that port in the URLs.
+
+## Use your own project
+
+Add the extracted folder to the current shell's PATH. Change into the project containing your Compose file or a subdirectory.
+
+```powershell
+$env:Path = "$((Get-Location).Path);$env:Path"
+Set-Location C:\path\to\your-project
+devskipper init
+devskipper plan api
+devskipper doctor api
+devskipper up api
+devskipper logs api --follow
+```
+
+Replace `api` with a name from `init`. Press Ctrl+C to leave the log stream. Use `devskipper down api` to release the workflow. Run live commands only on trusted projects. Docker builds, bind mounts and container entry points can execute project code or access local files.
+
+| Command | Behavior |
+| --- | --- |
+| `init [--details] [--json]` | Read local YAML and list service types, declared ports, dependencies and health checks. Details include image, container, environment key names, networks, mount targets, Compose profiles and Spring Boot hints. Writes no project files. |
+| `plan SERVICE [--json]` | Show the required subgraph in dependency order and each readiness condition. Works offline, as does `up SERVICE --dry-run`. |
+| `doctor [SERVICE]` | Check variables, build and environment files, dependency configuration, Docker availability, active health failures and fixed host ports. |
+| `up SERVICE [--timeout 120]` | Validate with Compose, create missing containers, start dependencies first and wait for readiness. Timeout is in seconds per container after start. |
+| `status [SERVICE] [--json]` | Show running state, health, last exit code, ownership and configured ports. A service filter includes its dependencies. Alias `health`. |
+| `logs SERVICE` or `logs --all` | Read stdout and stderr with service prefixes. Add `--tail N` or `--follow`. Defaults to 100 lines per container. Streams are interleaved by arrival. Logs can contain application secrets. |
+| `restart SERVICE` | Restart an active, unshared target owned by that workflow, rechecking its dependencies. |
+| `down SERVICE` | Release a workflow in reverse dependency order. Keep pre-existing running containers and shared dependencies. Containers, networks, images and volumes stay on disk. |
+
+Use `-C DIR` to set the starting directory, `-f FILE` to select a single file relative to it, and `-p NAME` to select an isolated Compose project name. Use the same options throughout a workflow. Discovery searches the nearest directory first, then its parents. Each directory is checked for `compose.yaml`, `compose.yml`, `docker-compose.yaml` and `docker-compose.yml` in that order. Use `--help` for command syntax and `--no-color` for plain output. Exit codes are 0 for success, 1 for diagnostics or runtime problems and 2 for syntax errors.
+
+## How lifecycle safety works
+
+- Live startup uses the resolved Compose JSON model and checks it against the offline graph. Compose handles builds, networks and creation with `up --no-start --no-deps --no-recreate`. Docker Engine API calls start, inspect, log and stop individual containers.
+- A declared or image-defined health check must pass. A dependency marked `service_completed_successfully` must exit with code zero. With no health check, the CLI explicitly reports that readiness is unverified.
+- The local state folder `~/.devskipper/workflows` holds workflow membership, exact container IDs and start timestamps, scoped by endpoint, Compose file and project name. State updates use a lock and file replacement. Changing the project name, moving the checkout or losing the record prevents ownership recognition.
+- A failed start leaves earlier containers inspectable. Use `logs` and `status`, then retry `up` or use `down` with the original target. If the process is killed between a Docker start and the state write, an unrecorded container is treated as external.
+- To see sharing, run `up trade-service`, `up postgres`, then `down trade-service` in the example. PostgreSQL remains up until `down postgres`. Independently restarted or replaced containers are left alone. Avoid simultaneous manual Docker changes while a workflow is changing.
+- Existing containers keep their original configuration and image. Restart reuses them. If you change the image, port or configuration, release the workflow and use native Compose to deliberately rebuild or recreate the affected containers. To remove just the demo containers and network after releasing them, run `docker compose -f examples/trading/compose.yaml down` from the bundle root. This retains the database volume.
+
+## Supported scope
+
+Designed for one local, self-contained Compose file with one container per service. The Windows build was exercised with Docker Desktop and Linux containers. The JAR targets Java 21 and also accepts local Unix socket contexts. Live use requires the Docker CLI, Compose with JSON config support, and Engine API 1.44 support. TCP, SSH and remote daemons are excluded.
+
+- Automatic overrides, includes, extends, lifecycle hooks, external providers, scaled services and remote builds are outside this version. Discovery lists all profiles. Startup explicitly selects the named service and required dependencies with all profiles available. Optional dependencies are skipped.
+- Offline checks support common .env assignments, defaults, required variables and passthrough keys. They are conservative about unbound variables. Complex nested expansions and multiline .env syntax may need simplification. Compose performs final validation. Health and service relationships come from Compose and Docker, without inferring undocumented calls from application code.
+- Port probes check fixed TCP and UDP publications on the local machine. Dynamic ports, ranges and SCTP are displayed without probing. Status shows declared mappings. Port probes cannot reserve ports or detect every external change.
+- Spring Boot and Actuator hints come from Maven or Gradle files under local build contexts or matching service folders. Actuator requires an explicit health check for readiness, as shown in the example. Kafka is managed like other Compose dependencies.
+- Project discovery and planning require no Docker daemon or account. The CLI sends no telemetry. Live Docker pulls and builds may use registries and package repositories. Reports omit environment values and health check commands. Treat raw logs and any metadata placed in names or paths as sensitive.
+
+## Build and test from source
+
+Use JDK 21. The Maven wrapper downloads Maven and dependencies on the first build.
+
+```powershell
+.\mvnw.cmd clean package
+.\devskipper.cmd -C examples\trading init
+java -jar target\devskipper.jar --help
+```
+
+On Linux or macOS use `sh mvnw clean package` followed by `sh devskipper -C examples/trading init`. The Windows source launcher checks IntelliJ's local .jdks folder. Set `DEVSKIPPER_JAVA_HOME` to force a particular JDK. The Maven build uses `JAVA_HOME`.
+
+For the optional live Docker test, set `$env:DEVSKIPPER_DOCKER_TEST = '1'` and run `.\mvnw.cmd test`. It creates a uniquely named temporary Compose project using the public postgres:16-alpine image as a shell fixture. It tests logs, health checks, restart, dependency reuse and cleanup. The full Spring Boot example is separate.
+
+To build the Windows ZIP, run `.\scripts\package-windows.ps1 -Jdk $env:JAVA_HOME` from a Windows x64 source checkout. It writes a Windows ZIP, a standalone JAR and SHA-256 checksums under `dist/v<VERSION>/`. See [Releasing](RELEASING.md) for patch instructions. The Windows executable is unsigned.
+
+Source lives under `src/main/java/dev/devskipper`. Start with `DevSkipper` for the commands, `ComposeReader` and `Project` for discovery, and `Workflow` for lifecycle rules. `Engine` isolates Docker calls for testing. The sample under `examples/trading` has its own Maven project and Dockerfile.
+
+## License
+
+DevSkipper's CLI and example are available under the [MIT license](LICENSE). Third-party libraries, the Maven wrapper and any bundled Java runtime retain their own licenses.

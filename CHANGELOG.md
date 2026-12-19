@@ -1,0 +1,19 @@
+# DevSkipper changelog
+
+## Unreleased
+
+## 0.1.0 - 2026-12-19
+
+First public version of the local DevSkipper CLI.
+
+### Added
+
+- Inspect a Compose project offline with `init` and preview a service's dependencies with `plan`.
+- Check environment variables, project files, Docker connectivity and host ports with `doctor`.
+- Start only required services, wait for health checks and preserve shared or independently running containers on shutdown.
+- Inspect status, stream logs and restart a managed service.
+- Try a Spring Boot service with PostgreSQL and Kafka in the trading example.
+
+### Known limits
+
+Use one local Compose file and one container per service. The Windows x64 bundle includes a Java runtime and is unsigned. The standalone JAR needs Java 21.
