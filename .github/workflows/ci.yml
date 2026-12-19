@@ -32,3 +32,6 @@ jobs:
           ./devskipper --version
           ./devskipper -C examples/trading plan trade-service
           git diff --exit-code
+      - name: Test release decisions without contacting GitHub
+        shell: pwsh
+        run: ./scripts/test-publish-release.ps1

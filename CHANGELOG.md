@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+## 0.1.1 - 2026-12-19
+
+### Fixed
+
+- Stable version tags now publish the Windows ZIP, Java 21 JAR and checksums automatically after testing and upload verification.
+- Maintainers can rehearse the full release with a verification tag or rerun a missed tag event without moving the tag.
+
 ## 0.1.0 - 2026-12-19
 
 First public version of the local DevSkipper CLI.

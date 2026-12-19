@@ -1,29 +1,37 @@
-# Releasing the CLI
+# Releasing DevSkipper
 
-Use [semantic versioning](https://semver.org/). Publish backward-compatible fixes as patch versions, such as 0.1.1 after 0.1.0. For new features use a minor release. While the CLI is below 1.0, document breaking changes in a minor release and explain how to migrate.
+## Publish a prepared patch
 
-The root Maven project version is the source of truth for the executable, JAR and archive names. The Spring Boot example has its own independent version.
+Once the root `pom.xml`, [changelog](CHANGELOG.md) and local tag agree, publish the prepared version with one command. For 0.1.1, run the following from the release checkout.
 
-## Prepare a patch
+```sh
+git push origin v0.1.1
+```
 
-1. Merge fixes and tests into `main`. Record each change under **Unreleased** in `CHANGELOG.md`.
-2. On a release branch, update only the top-level `<version>` in the root `pom.xml`. Insert a new heading like `## 0.1.1 - YYYY-MM-DD` below **Unreleased** and above the patch notes. Keep the Unreleased section for the next change.
-3. Run `./mvnw clean verify` or `.\mvnw.cmd clean verify`. Merge the release changes after the checks pass.
-4. On a clean, up-to-date `main`, confirm the changeset. Replace the example version below with the one in the POM.
+A stable version tag is approval to **publish publicly**. [Release CLI](https://github.com/hariharansubburaj20-bot/DevSkipper/actions/workflows/release.yml) runs the Linux tests with Docker, validates the version and release notes, builds the Windows ZIP and JAR and checks the uploaded files against their SHA-256 digests. An intermediate draft is published automatically when verification succeeds.
+
+## Prepare the next version
+
+Use a patch for compatible fixes and a minor version for new functionality. During 0.x, document breaking changes and migration steps in a minor release.
+
+1. Merge the fixes and tests into `main`. Update the top-level Maven version and add a dated heading such as `## 0.1.2 - 2026-12-20` under **Unreleased** with nonempty notes. Leave the example project version alone.
+2. Push the changes to `main` first. Wait for **Verify CLI** to pass. Push one release tag separately so GitHub has the workflow on the default branch before it receives the tag.
+3. Check the intended commit, create an annotated tag if needed, and push just that tag. Replace the sample version with the prepared version.
 
 ```sh
 git switch main
 git pull --ff-only
 git status --short
-git log --oneline v0.1.0..HEAD
-git tag -a v0.1.1 -m "DevSkipper 0.1.1"
-git push origin v0.1.1
+git log -1 --oneline
+git tag -a v0.1.2 -m "DevSkipper 0.1.2"
+git push origin v0.1.2
 ```
 
-## Verify and publish
+Use your authenticated Git client. Pushes made using another workflow's default `GITHUB_TOKEN` generally do not trigger new workflow runs. See [GitHub's trigger rules](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/trigger-a-workflow).
 
-Pushing a version tag runs Linux tests including Docker, checks the tag against Maven, builds on Windows and creates a draft GitHub release. Check the release notes and attachments, download the build and verify the checksums before publishing the draft. GitHub also offers source snapshots for the tag.
+## Rehearsal and recovery
 
-For a local Windows build, run `.\scripts\package-windows.ps1 -Jdk $env:JAVA_HOME` in a clean checkout. The output is under `dist/v<VERSION>/`. Supply `-OutputDirectory` with a new directory to repeat a build without overwriting an existing one. To check downloaded files from their directory, use `sha256sum -c SHA256SUMS` or compare `Get-FileHash -Algorithm SHA256` with the corresponding line in `SHA256SUMS`.
-
-If a published release has a defect, advise users to return to the last working version and publish a new patch. Keep existing release tags unchanged.
+- To test the same build and upload without publishing, push a matching tag ending in `-verify`, for example `v0.1.2-verify`. The tag is public. The draft remains unpublished. Remove the rehearsal draft and its temporary tag after review.
+- If a stable push has no run, use `gh workflow run release.yml --ref v0.1.2` with the actual existing tag. This runs the same publishing path. Selecting a branch skips release jobs.
+- If a job fails, inspect the logs and the draft. Remove only a failed, unpublished draft before retrying. Keep its Git tag intact. A published release is never overwritten by this script. Use a new patch for corrections.
+- For a local Windows build, run `.\scripts\package-windows.ps1 -Jdk $env:JAVA_HOME` in a clean checkout. Use `-OutputDirectory` with a new path for repeat builds. Verify downloaded files with `sha256sum -c SHA256SUMS` or PowerShell's `Get-FileHash -Algorithm SHA256`.

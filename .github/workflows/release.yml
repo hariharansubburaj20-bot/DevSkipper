@@ -1,17 +1,27 @@
-name: Draft CLI release
+name: Release CLI
+run-name: Release ${{ github.ref_name }}
 
 on:
   push:
-    tags: ['v*']
+    tags:
+      - 'v[0-9]+.[0-9]+.[0-9]+'
+      - 'v[0-9]+.[0-9]+.[0-9]+-verify'
+  # Replay an existing tag without moving it if a push event was missed.
+  workflow_dispatch:
 
 permissions:
   contents: read
 
+concurrency:
+  group: cli-release-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   checks:
+    if: github.ref_type == 'tag' && github.event.deleted != true
     uses: ./.github/workflows/ci.yml
 
-  draft:
+  release:
     needs: checks
     runs-on: windows-latest
     timeout-minutes: 20
@@ -26,15 +36,16 @@ jobs:
           distribution: temurin
           java-version: '21'
           cache: maven
-      - name: Build and verify versioned assets
+      - name: Check tag and build Windows ZIP and JAR
         shell: pwsh
-        run: ./scripts/package-windows.ps1 -ExpectedTag $env:GITHUB_REF_NAME
-      - name: Prepare GitHub release for review
+        run: |
+          if ($env:GITHUB_REF_NAME -cnotmatch '^v[0-9]+\.[0-9]+\.[0-9]+(-verify)?$') {
+            throw 'Select a stable version tag or its -verify rehearsal tag.'
+          }
+          $versionTag = $env:GITHUB_REF_NAME -creplace '-verify$', ''
+          ./scripts/package-windows.ps1 -ExpectedTag $versionTag
+      - name: Upload, verify checksums and publish stable tags
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          $tag = $env:GITHUB_REF_NAME
-          $dir = "dist/$tag"
-          $assets = (Get-ChildItem -LiteralPath $dir -File | Where-Object { $_.Name -ne 'release-notes.md' }).FullName
-          gh release create $tag --verify-tag --draft --title "DevSkipper $tag" --notes-file "$dir/release-notes.md" @assets
+        run: ./scripts/publish-release.ps1
