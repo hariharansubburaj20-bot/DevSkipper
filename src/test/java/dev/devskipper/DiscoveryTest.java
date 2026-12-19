@@ -13,6 +13,16 @@ class DiscoveryTest {
         return ComposeReader.offline(new ProjectFile(file), "demo", Map.of());
     }
 
+    @Test void resolvesProjectPathBeforeComparingItWithTheRealManifest() throws Exception {
+        Files.createDirectories(dir.resolve("app"));
+        Files.writeString(dir.resolve("app/pom.xml"), "spring-boot-starter-actuator");
+        Path alias = dir.resolve("app").resolve("..");
+        var service = YamlDocument.JSON.createObjectNode().put("build", "./app");
+        assertTrue(SpringProbe.detect(alias, "app", service).boot());
+        assertFalse(SpringProbe.detect(dir.resolve("app"), "other",
+                YamlDocument.JSON.createObjectNode().put("build", "..")).boot());
+    }
+
     @Test void findsNearestParentAndSupportsAnExplicitFile() throws Exception {
         Path sub = Files.createDirectories(dir.resolve("app/src"));
         Path parent = Files.createFile(dir.resolve("docker-compose.yml")).toRealPath();

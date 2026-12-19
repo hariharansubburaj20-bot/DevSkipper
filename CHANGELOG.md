@@ -6,6 +6,7 @@
 
 ### Fixed
 
+- Spring Boot detection now handles alternate paths to a project, including Windows short directory names.
 - Stable version tags now publish the Windows ZIP, Java 21 JAR and checksums automatically after testing and upload verification.
 - Maintainers can rehearse the full release with a verification tag or rerun a missed tag event without moving the tag.
 

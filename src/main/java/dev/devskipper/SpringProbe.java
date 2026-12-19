@@ -12,6 +12,8 @@ record SpringProbe(boolean boot, boolean actuator) {
         JsonNode build = service.path("build");
         String context = build.isTextual() ? build.asText() : build.path("context").asText(name);
         try {
+            // Windows temporary directories can use a short alias. Compare both paths in real form.
+            root = root.toRealPath();
             Path dir = root.resolve(context).normalize();
             if (!dir.startsWith(root) || !Files.isDirectory(dir)) return NONE;
             for (String file : List.of("pom.xml", "build.gradle", "build.gradle.kts")) {
