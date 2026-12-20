@@ -32,6 +32,19 @@ jobs:
           ./devskipper --version
           ./devskipper -C examples/trading plan trade-service
           git diff --exit-code
+      - name: Verify shell installer and reject damaged downloads
+        run: |
+          export VERSION=$(java -jar target/devskipper.jar --version | cut -d' ' -f2)
+          export PREFIX="$RUNNER_TEMP/test install" ASSET_DIR="$RUNNER_TEMP/assets"
+          mkdir "$ASSET_DIR"
+          jar="devskipper-$VERSION.jar"
+          cp target/devskipper.jar "$ASSET_DIR/$jar"
+          (cd "$ASSET_DIR" && sha256sum "$jar" > SHA256SUMS)
+          sh scripts/install.sh
+          "$PREFIX/bin/devskipper" -C examples/trading sync --offline --dry-run
+          echo damaged >> "$ASSET_DIR/$jar"
+          if sh scripts/install.sh; then exit 1; fi
+          "$PREFIX/bin/devskipper" --version
       - name: Test release decisions without contacting GitHub
         shell: pwsh
         run: ./scripts/test-publish-release.ps1

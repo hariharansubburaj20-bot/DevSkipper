@@ -6,7 +6,7 @@ import java.nio.file.*;
 import java.util.*;
 import static dev.devskipper.Project.Service;
 
-/** A single Compose file. Only the metadata needed by DevSkipper survives parsing. */
+/** A local Compose model. Only the metadata needed by DevSkipper survives parsing. */
 final class ComposeReader {
     private final ProjectFile file;
     private final Environment env;
@@ -19,7 +19,7 @@ final class ComposeReader {
 
     static Project offline(ProjectFile file, String name, Map<String,String> shell) throws IOException {
         var env = new Environment(file.root(), shell);
-        JsonNode yaml = YamlDocument.read(file.path());
+        JsonNode yaml = file.needsCompose() ? ComposeCli.merge(file, name) : YamlDocument.read(file.path());
         var issues = new LinkedHashSet<String>();
         if (name == null) name = env.expand(env.projectName(yaml.path("name").asText(file.defaultName())), issues);
         if (!issues.isEmpty()) throw new Problem(issues.getFirst());
@@ -35,15 +35,19 @@ final class ComposeReader {
         if (root.has("include")) throw new Problem("Includes are unsupported. Select a self-contained file with -f.");
         JsonNode entries = root.path("services");
         if (!entries.isObject() || entries.isEmpty()) throw new Problem("Expected a non-empty 'services' mapping in the Compose file.");
-        if (file.hasOverride()) notices.add("An override file exists. Only the selected Compose file is used.");
         Map<String,Service> services = new LinkedHashMap<>();
         entries.properties().forEach(entry -> {
             String key = entry.getKey();
             JsonNode spec = entry.getValue();
             if (!key.matches("[a-zA-Z0-9_][a-zA-Z0-9_.-]*") || !spec.isObject())
                 throw new Problem("Invalid service entry. Use a valid service name and a YAML mapping.");
+            // Raw Compose config may still include inactive profiles.
+            var profiles = names(spec.path("profiles"));
+            if (!file.profiles().isEmpty() && !profiles.isEmpty() &&
+                    Collections.disjoint(file.profiles(), profiles)) return;
             services.put(key, service(key, spec));
         });
+        if (services.isEmpty()) throw new Problem("No services match the selected profiles.");
         return new Project(name, Collections.unmodifiableMap(services), List.copyOf(notices));
     }
 

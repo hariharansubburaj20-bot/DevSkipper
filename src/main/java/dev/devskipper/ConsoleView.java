@@ -24,7 +24,7 @@ final class ConsoleView {
     void header(ProjectFile file, Project project, String label) {
         out.println();
         out.println("  " + style("1;36", "DevSkipper") + "  " + style("1", safe(project.name()))
-                + "  /  " + safe(file.path().getFileName().toString()) + "  /  " + label);
+                + "  /  " + safe(String.join(" + ", file.files().stream().map(p -> p.getFileName().toString()).toList())) + "  /  " + label);
         out.println();
         for (String notice : project.notices()) line("  Note  " + notice);
     }

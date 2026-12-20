@@ -42,6 +42,10 @@ record SpringProbe(boolean boot, boolean actuator) {
             case "mongo", "mongodb" -> "MongoDB";
             case "mysql", "mariadb" -> "MySQL";
             case "zookeeper", "cp-zookeeper" -> "ZooKeeper";
+            case "node" -> "Node.js";
+            case "nginx" -> "Nginx";
+            case "python" -> "Python";
+            case "grafana" -> "Grafana";
             case "rabbitmq" -> "RabbitMQ";
             default -> built ? "Application" : "Container";
         };

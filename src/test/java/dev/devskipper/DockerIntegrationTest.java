@@ -1,6 +1,7 @@
 package dev.devskipper;
 
-import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.junit.jupiter.api.io.TempDir;
 import java.nio.file.*;
@@ -12,7 +13,9 @@ import static org.junit.jupiter.api.Assertions.*;
 class DockerIntegrationTest {
     @TempDir Path dir;
 
-    @Test void realComposeAndEngine() throws Exception {
+    @ParameterizedTest
+    @ValueSource(booleans={false, true})
+    void realComposeAndEngine(boolean layered) throws Exception {
         String name = "devskipper_it_" + UUID.randomUUID().toString().replace("-", "");
         Path file = Files.writeString(dir.resolve("compose.yaml"), """
             x-sleeper: &sleeper
@@ -35,7 +38,13 @@ class DockerIntegrationTest {
               extra:
                 <<: *sleeper
             """).toRealPath();
-        var source = new ProjectFile(file);
+        if (layered) Files.writeString(dir.resolve("compose.override.yaml"), """
+            services:
+              app:
+                environment: {DEVSKIPPER_LAYER: "test"}
+            """);
+        var source = ProjectFile.find(dir, null);
+        assertEquals(layered ? 2 : 1, source.files().size());
         var cli = new ComposeCli(source, name);
         Project model = cli.resolve().inDeclarationOrder(ComposeReader.offline(source, name, Map.of()));
         assertEquals(List.of("db", "app"), model.plan("app"));

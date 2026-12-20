@@ -48,7 +48,7 @@ final class DockerEngine implements Engine, AutoCloseable {
             if ("true".equalsIgnoreCase(labels.get(LABEL + "oneoff"))) continue;
             String service = labels.get(LABEL + "service");
             if (service == null) continue;
-            if (!matches(labels.get(LABEL + "project.config_files"), file.path())
+            if (!file.matchesFiles(labels.get(LABEL + "project.config_files"))
                     || !matches(labels.get(LABEL + "project.working_dir"), file.root())) {
                 throw new Problem("Project name '" + project + "' is already used by another Compose configuration. Choose a distinct -p name.");
             }

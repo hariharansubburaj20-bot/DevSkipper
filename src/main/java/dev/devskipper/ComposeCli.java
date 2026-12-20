@@ -1,5 +1,6 @@
 package dev.devskipper;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import java.io.*;
 import java.nio.file.*;
 import java.time.Duration;
@@ -15,9 +16,14 @@ final class ComposeCli {
     private final String host;
 
     ComposeCli(ProjectFile file, String name) {
+        this(file, name, false);
+    }
+
+    private ComposeCli(ProjectFile file, String name, boolean configOnly) {
         this.file = file;
         this.name = name;
         executable = findDocker();
+        if (configOnly) { host = null; return; }
         String endpoint = System.getenv("DOCKER_HOST");
         if (endpoint == null || endpoint.isBlank() || System.getenv("DOCKER_CONTEXT") != null) {
             byte[] json = run(List.of(executable, "context", "inspect"), 12, "Cannot inspect the Docker context. Check docker context ls.");
@@ -58,15 +64,41 @@ final class ComposeCli {
                 "up", "--no-start", "--no-deps", "--no-recreate", service);
     }
 
+    // Let Compose merge ordered files, port/volume keys and profiles. The config
+    // command does not require a running daemon. Keep interpolation local so init
+    // can report missing variables without printing resolved environment values.
+    static JsonNode merge(ProjectFile file, String name) throws IOException {
+        for (Path path : file.files()) {
+            JsonNode raw = YamlDocument.read(path);
+            if (raw.has("include")) throw new Problem("For local overlays, pass each file with -f instead of include.");
+            for (JsonNode spec : raw.path("services")) {
+                if (spec.has("extends")) throw new Problem("Use explicit local overlays instead of extends.");
+            }
+        }
+        var cli = new ComposeCli(file, name, true);
+        byte[] bytes = cli.compose(30,
+                "Cannot merge Compose files. Check the order, profiles and paths with docker compose config.",
+                "config", "--format", "json", "--no-interpolate", "--no-env-resolution");
+        try { return YamlDocument.JSON.readTree(bytes); }
+        catch (IOException e) { throw new Problem("Cannot read the merged Compose configuration."); }
+    }
+
     private byte[] compose(int seconds, String failure, String... args) {
-        List<String> cmd = new ArrayList<>(List.of(executable, "--host", host, "compose",
-                "-p", name, "-f", file.path().toString(), "--profile", "*"));
+        List<String> cmd = new ArrayList<>(List.of(executable));
+        if (host != null) cmd.addAll(List.of("--host", host));
+        cmd.add("compose");
+        if (name != null) cmd.addAll(List.of("-p", name));
+        for (Path path : file.files()) cmd.addAll(List.of("-f", path.toString()));
+        for (String profile : file.profiles().isEmpty() ? List.of("*") : file.profiles())
+            cmd.addAll(List.of("--profile", profile));
         cmd.addAll(List.of(args));
         return run(cmd, seconds, failure);
     }
 
     private byte[] run(List<String> command, int seconds, String failure) {
         var pb = new ProcessBuilder(command).directory(file.root().toFile()).redirectError(ProcessBuilder.Redirect.DISCARD);
+        pb.environment().remove("DEVSKIPPER_SYNC_KEY");
+        pb.environment().put("COMPOSE_PROFILES", "");
         // Never inherit destructive Compose defaults, even when set in the project's .env.
         pb.environment().put("COMPOSE_REMOVE_ORPHANS", "false");
         pb.environment().put("COMPOSE_IGNORE_ORPHANS", "false");

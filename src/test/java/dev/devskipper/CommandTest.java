@@ -48,4 +48,58 @@ class CommandTest {
         Files.writeString(dir.resolve("compose.yaml"), "services: [do-not-print-this");
         assertFalse(run(1,"init").contains("do-not-print-this"));
     }
+
+    @Test void fileOrderAndAutomaticOverridesAreIsolated() throws Exception {
+        Path base=Files.writeString(dir.resolve("compose.yaml"),"services: {api: {image: nginx}}").toRealPath();
+        Path overlay=Files.writeString(dir.resolve("compose.override.yml"),"services: {cache: {image: redis}}").toRealPath();
+        var config=ProjectFile.select(dir,List.of(),List.of());
+        assertEquals(List.of(base,overlay),config.files());
+        assertTrue(config.matchesFiles(base+","+overlay));
+        assertFalse(config.matchesFiles(overlay+","+base));
+        assertFalse(config.matchesFiles(base.toString()));
+        assertEquals(List.of(base),ProjectFile.find(dir,Path.of("compose.yaml")).files());
+        assertThrows(Problem.class,()->ProjectFile.select(dir,List.of(base,base),List.of()));
+        assertThrows(Problem.class,()->ProjectFile.select(dir,List.of(base),List.of("-unsafe")));
+        assertFalse(run(0,"-f","compose.yaml","sync","--offline","--dry-run").contains("cache"));
+    }
+
+    @Test void mergeAndSyncUseTheSameDependencyOrderAndProfiles() throws Exception {
+        // Compose is optional for the single-file CLI. Linux CI installs it for this test.
+        try {
+            var probe=new ProcessBuilder("docker","compose","version").start();
+            if (probe.waitFor()!=0) throw new IOException();
+        } catch (IOException e) {
+            org.junit.jupiter.api.Assumptions.assumeTrue("1".equals(System.getenv("DEVSKIPPER_DOCKER_TEST")),
+                    "Docker Compose is not installed");
+            fail("Compose missing on the integration runner");
+        }
+        Files.writeString(dir.resolve("compose.yaml"),"""
+            services:
+              api:
+                image: nginx:1.25
+                depends_on: [db]
+              db: {image: 'postgres:16'}
+              inspector: {image: redis, profiles: [debug]}
+            """);
+        Files.writeString(dir.resolve("compose.override.yaml"),"""
+            services:
+              api:
+                image: nginx:1.27
+                depends_on: [cache]
+                environment: {TOKEN: never-output-this}
+              cache: {image: 'redis:7'}
+              tools: {image: node, profiles: [tools]}
+            """);
+        var text=run(0,"-p","demo","--profile","tools","sync","--dry-run","--offline");
+        assertFalse(text.contains("never-output-this"));
+        assertFalse(text.contains("inspector"));
+        assertTrue(text.contains("tools") && text.contains("1.27"));
+        var explicit=run(0,"-p","demo","-f","compose.yaml","-f","compose.override.yaml",
+                "--profile","tools","sync","--offline","--dry-run");
+        assertEquals(text,explicit);
+        var plan=YamlDocument.JSON.readTree(run(0,"-p","demo","plan","api","--json")).get("order");
+        assertEquals(3,plan.size());
+        assertEquals("api",plan.get(2).asText());
+        assertTrue(plan.toString().contains("db") && plan.toString().contains("cache"));
+    }
 }

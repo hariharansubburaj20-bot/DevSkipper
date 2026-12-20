@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+## 0.3.0 - 2026-12-20
+
+### Added
+
+- Merge Compose overrides automatically or select ordered files with repeated `-f`. Filter services with `--profile`.
+- Preview metadata with `devskipper sync --dry-run` and connect directly to a workspace with optional watch mode. Sync requires explicit approval.
+- Install the CLI with checksum-verified PowerShell and shell scripts. The Windows ZIP includes Java.
+- Recognize additional common development images and check ownership against the full ordered list of Compose files.
+
+Single-file offline use stays independent of Docker and any workspace. Multi-file projects require a recent Docker Compose CLI.
+
 ## 0.1.1 - 2026-12-19
 
 ### Fixed

@@ -20,7 +20,7 @@ final class WorkflowStore implements AutoCloseable {
     private static Path home() { return Path.of(System.getProperty("user.home"), ".devskipper", "workflows"); }
 
     private static String key(ProjectFile source, String name, String endpoint) {
-        String scope = endpoint + "\n" + source.path() + "\n" + name;
+        String scope = endpoint + "\n" + String.join("\n", source.files().stream().map(Path::toString).toList()) + "\n" + name;
         return UUID.nameUUIDFromBytes(scope.getBytes(StandardCharsets.UTF_8)).toString();
     }
 

@@ -36,7 +36,7 @@ try {
     $inputDir = Join-Path $root 'target\windows-input'
     New-Item -ItemType Directory -Path $inputDir -Force | Out-Null
     Copy-Item -LiteralPath 'target\devskipper.jar' -Destination $inputDir
-    & "$Jdk\bin\jpackage.exe" --type app-image --name DevSkipper --app-version $version --win-console --input $inputDir --dest $staging --main-jar devskipper.jar --main-class dev.devskipper.DevSkipper --add-modules 'java.base,java.compiler,java.desktop,java.naming,java.security.jgss,java.sql,jdk.unsupported,jdk.crypto.ec,jdk.zipfs'
+    & "$Jdk\bin\jpackage.exe" --type app-image --name DevSkipper --app-version $version --win-console --input $inputDir --dest $staging --main-jar devskipper.jar --main-class dev.devskipper.DevSkipper --add-modules 'java.base,java.compiler,java.desktop,java.naming,java.net.http,java.security.jgss,java.sql,jdk.unsupported,jdk.crypto.ec,jdk.zipfs'
     if ($LASTEXITCODE -ne 0) { throw 'jpackage failed.' }
     Copy-Item -LiteralPath README.md, LICENSE, CHANGELOG.md, SECURITY.md -Destination $bundle
     Copy-Item -LiteralPath 'scripts\Try DevSkipper.cmd' -Destination $bundle
@@ -62,6 +62,11 @@ try {
     }
     [System.IO.File]::WriteAllText("$dist\SHA256SUMS", ($digests -join [char]10) + [char]10)
     [System.IO.File]::WriteAllText("$dist\release-notes.md", $section.Groups[1].Value.Trim())
+    $testRoot = Join-Path $staging 'test install'
+    & "$PSScriptRoot\install.ps1" -Version $version -AssetDirectory $dist -InstallRoot $testRoot
+    $installed = Join-Path $testRoot "$version\DevSkipper"
+    $preview = & "$installed\DevSkipper.exe" -C "$installed\examples\trading" sync --offline --dry-run
+    if ($LASTEXITCODE -or ($preview | ConvertFrom-Json).services.Count -ne 3) { throw 'Installed sync preview failed.' }
     Write-Host "Ready in $dist"
 } finally {
     Pop-Location

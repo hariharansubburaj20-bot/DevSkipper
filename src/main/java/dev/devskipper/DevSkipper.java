@@ -24,8 +24,10 @@ public final class DevSkipper implements Runnable {
     @Spec CommandSpec spec;
     @Option(names={"-C","--directory"}, scope=ScopeType.INHERIT, description="Project directory (defaults to here).")
     Path directory = Path.of(".");
-    @Option(names={"-f","--file"}, scope=ScopeType.INHERIT, description="One Compose file, relative to -C.")
-    Path file;
+    @Option(names={"-f","--file"}, scope=ScopeType.INHERIT, description="Compose file relative to -C. Repeat in merge order.")
+    List<Path> files = new ArrayList<>();
+    @Option(names="--profile", scope=ScopeType.INHERIT, description="Enable a Compose profile. Repeat to combine profiles. Default: all.")
+    List<String> profiles = new ArrayList<>();
     @Option(names={"-p","--project-name"}, scope=ScopeType.INHERIT, description="Override the Compose project name.")
     String projectName;
     @Option(names="--no-color", scope=ScopeType.INHERIT, description="Use plain text.")
@@ -63,8 +65,10 @@ public final class DevSkipper implements Runnable {
     }
 
     private Source source() throws IOException {
-        ProjectFile found = ProjectFile.find(directory, file);
-        return new Source(found, ComposeReader.offline(found, projectName, System.getenv()));
+        ProjectFile found = ProjectFile.select(directory, files, profiles);
+        var env = new HashMap<>(System.getenv());
+        env.remove("DEVSKIPPER_SYNC_KEY");
+        return new Source(found, ComposeReader.offline(found, projectName, env));
     }
 
     private void json(Object data) throws IOException {
@@ -103,6 +107,30 @@ public final class DevSkipper implements Runnable {
         v.header(src.file,p,"plan for " + target);
         v.plan(p,order);
         return v.problems(issues);
+    }
+
+    @Command(name="sync", mixinStandardHelpOptions=true,
+            description="Review and send selected stack metadata to your workspace. No commands are received.")
+    int sync(@Option(names="--url", description="Cloud origin. Defaults to DEVSKIPPER_URL or http://127.0.0.1:8787.") String origin,
+             @Option(names="--dry-run", description="Print only the upload payload and exit. No key or server required.") boolean preview,
+             @Option(names="--offline", description="Skip Docker Engine health checks.") boolean offline,
+             @Option(names="--watch", description="Send changes every 30s and check in every five minutes.") boolean watch,
+             @Option(names="--yes", description="Approve upload without prompting. Requires DEVSKIPPER_SYNC_KEY.") boolean yes) throws IOException {
+        String url = origin == null ? System.getenv().getOrDefault("DEVSKIPPER_URL", "http://127.0.0.1:8787") : origin;
+        CloudSync.run(() -> {
+            var src = source();
+            src.model.plan(null);
+            Map<String,Engine.Instance> state = Map.of();
+            if (!offline) {
+                try (var engine = src.engine(src.compose())) {
+                    state = engine.snapshot();
+                } catch (Problem | com.github.dockerjava.api.exception.DockerException e) {
+                    spec.commandLine().getErr().println("Docker unavailable or project mismatch. Health is unknown.");
+                }
+            }
+            return CloudSync.metadata(src.model, state);
+        },url,preview,watch,yes,spec.commandLine().getOut());
+        return 0;
     }
 
     @Command(name="doctor", mixinStandardHelpOptions=true, description="Check configuration, Docker, dependency health and host ports.")
