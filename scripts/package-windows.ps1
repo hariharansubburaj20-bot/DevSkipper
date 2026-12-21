@@ -41,7 +41,7 @@ try {
     Copy-Item -LiteralPath README.md, LICENSE, CHANGELOG.md, SECURITY.md -Destination $bundle
     Copy-Item -LiteralPath 'scripts\Try DevSkipper.cmd' -Destination $bundle
     New-Item -ItemType Directory -Path "$bundle\examples\trading\trade-service" -Force | Out-Null
-    Copy-Item -LiteralPath 'examples\trading\compose.yaml' -Destination "$bundle\examples\trading"
+    Copy-Item -LiteralPath 'examples\trading\compose.yaml','examples\trading\devskipper.yaml' -Destination "$bundle\examples\trading"
     foreach ($file in @('pom.xml','Dockerfile','.dockerignore','src')) {
         Copy-Item -LiteralPath "examples\trading\trade-service\$file" -Destination "$bundle\examples\trading\trade-service" -Recurse
     }
@@ -69,6 +69,8 @@ try {
     if ($LASTEXITCODE -or ($preview | ConvertFrom-Json).services.Count -ne 3) { throw 'Installed sync preview failed.' }
     $report = & "$installed\DevSkipper.exe" -C "$installed\examples\trading" doctor --offline --json
     if ($LASTEXITCODE -or ($report | ConvertFrom-Json).schema -ne 'devskipper.doctor.v1') { throw 'Installed doctor failed.' }
+    & "$installed\DevSkipper.exe" -C "$installed\examples\trading" setup --dry-run
+    if ($LASTEXITCODE) { throw 'Setup preview failed.' }
     Write-Host "Ready in $dist"
 } finally {
     Pop-Location

@@ -6,16 +6,16 @@ Run a single local microservice with its required Compose dependencies. Inspect 
 
 ## Install the CLI
 
-Download the [Windows x64 ZIP, Java JAR and checksums](https://github.com/hariharansubburaj20-bot/DevSkipper/releases/tag/v0.4.0). Alternatively, download and review one of the following installer scripts from the same tag. Each verifies the release SHA-256 before installing.
+Download the [Windows x64 ZIP, Java JAR and checksums](https://github.com/hariharansubburaj20-bot/DevSkipper/releases/tag/v0.5.0). Alternatively, download and review one of the following installer scripts from the same tag. Each verifies the release SHA-256 before installing.
 
-**Windows x64** · [install.ps1](https://raw.githubusercontent.com/hariharansubburaj20-bot/DevSkipper/v0.4.0/scripts/install.ps1) includes a bundled runtime in the installed ZIP. Run from the download folder. Omit `-AddToPath` to leave your user PATH unchanged. Change the destination to suit your machine.
+**Windows x64** · [install.ps1](https://raw.githubusercontent.com/hariharansubburaj20-bot/DevSkipper/v0.5.0/scripts/install.ps1) includes a bundled runtime in the installed ZIP. Run from the download folder. Omit `-AddToPath` to leave your user PATH unchanged. Change the destination to suit your machine.
 
 ```powershell
 .\install.ps1 -InstallRoot 'D:\Tools\DevSkipper' -AddToPath
 devskipper --version
 ```
 
-**Linux and macOS** · [install.sh](https://raw.githubusercontent.com/hariharansubburaj20-bot/DevSkipper/v0.4.0/scripts/install.sh) requires Java 21 and curl. Run from the download folder.
+**Linux and macOS** · [install.sh](https://raw.githubusercontent.com/hariharansubburaj20-bot/DevSkipper/v0.5.0/scripts/install.sh) requires Java 21 and curl. Run from the download folder.
 
 ```sh
 sh ./install.sh
@@ -88,7 +88,9 @@ Replace `api` with a name from `init`. Press Ctrl+C to leave the log stream. Use
 
 | Command | Behavior |
 | --- | --- |
-| `sync [--url ORIGIN] [--dry-run] [--offline] [--watch] [--yes]` | Review and optionally send metadata to your workspace. |
+| `setup [SERVICE] [--dry-run]` | Check a checkout and start its configured workflow. |
+| `compare --against team\|FILE [--json] [--check]` | Diagnose differences from a team or file baseline. |
+| `sync [--with-versions] [--url ORIGIN] [--dry-run] [--offline] [--watch] [--yes]` | Review and optionally send metadata to your workspace. |
 | `init [--details] [--json]` | Read local YAML and list service types, declared ports, dependencies and health checks. Details include image, container, environment key names, networks, mount targets, Compose profiles and Spring Boot hints. Writes no project files. |
 | `plan SERVICE [--json]` | Show the required subgraph in dependency order and each readiness condition. Works offline, as does `up SERVICE --dry-run`. |
 | `doctor [SERVICE] [--offline] [--json]` | Trace toolchain, configuration, runtime and port problems to affected services. Use `--tools-only` for the current project directory. |
@@ -100,6 +102,45 @@ Replace `api` with a name from `init`. Press Ctrl+C to leave the log stream. Use
 | `down SERVICE` | Release a workflow in reverse dependency order. Keep pre-existing running containers and shared dependencies. Containers, networks, images and volumes stay on disk. |
 
 Use `-C DIR` to set the starting directory, `-f FILE` to specify a file relative to it, and `-p NAME` to select an isolated Compose project name. Use the same options throughout a workflow. Discovery searches the nearest directory first, then its parents. Each directory is checked for `compose.yaml`, `compose.yml`, `docker-compose.yaml` and `docker-compose.yml` in that order. Use `--help` for command syntax and `--no-color` for plain output. Exit codes are 0 for success, 1 for diagnostics or runtime problems and 2 for syntax errors.
+
+## Set up a checkout
+
+From a trusted repository, run `devskipper setup --dry-run` to review the plan, then `devskipper setup`. Without a setup file, pass a service name or let DevSkipper choose the single top-level service. For repeatable onboarding, check in `devskipper.yaml` beside the first Compose file.
+
+```yaml
+version: 1
+target: api
+timeout: 180
+requireHealthy: true
+requirements:
+  java: ">=21"
+  node: ">=20 <25"
+migrations: [migrate]
+seed: [fixtures]
+links:
+  app: http://localhost:8080/
+  docs: https://example.org/development
+```
+
+Only `version` and `target` are required for a stack without jobs. See [the trading example](examples/trading/devskipper.yaml). Use the same global Compose flags for setup and shutdown. The preview checks declarations offline. Live setup also checks the engine, host ports, environment and readiness. Host tool requirements in this file are enforced. Doctor findings about other host build tools are advisory for container builds. If setup proposes a missing .env, confirm creation, fill the commented keys locally and run setup again.
+
+**Jobs run as Compose services.** Declare each one-shot dependency with `condition: service_completed_successfully`. For the example, api depends on fixtures, fixtures depends on migrate and migrate depends on a healthy database. List those jobs in graph order under `migrations` followed by `seed`. The CLI rejects undeclared or out-of-order jobs. Review the Compose definitions before approving any run. The normal prompt requires `yes` before startup with jobs. For previously reviewed automation only, use `setup --approve-jobs`. The setup file accepts no shell hooks. Other services can still execute their image entrypoints as they do with `up`.
+
+Successful jobs are reused, including on subsequent setup runs. If a migration changes, review the database state and recreate that job deliberately. A failed job stops startup. Setup never rolls back database writes. Use only disposable development data. The target requires a passing health check by default. Set `requireHealthy: false` only to allow a running target without a probe. The timeout is per service. Links are displayed after startup, never opened. Run `devskipper down api` to release the workflow without deleting volumes.
+
+## Compare with a working baseline
+
+```sh
+devskipper sync --dry-run --with-versions
+devskipper compare --against team --url http://127.0.0.1:8787
+devskipper compare --against ./baseline.json --offline --check --json
+```
+
+In a workspace with a pinned baseline, open **Compare**, generate a short-lived read key and paste it into the CLI's hidden prompt. An unattended run can use `DEVSKIPPER_BASELINE_KEY`. Keep this key separate from the write-only sync key. Use HTTPS outside localhost. Team comparison retrieves just the baseline. Your current environment is compared locally and never uploaded by this command.
+
+Alternatively, export the pinned baseline JSON or save a colleague's `sync --dry-run` JSON privately. Use a path relative to `-C`. Add `--offline` to skip live status when using a file. Use `--check` to exit 1 for differences. Missing runtime data is reported separately. Compare checks services, numeric versions, dependencies, host ports, health, and missing-variable counts. High-priority findings point to potential blockers and include next steps.
+
+Optional `sync --with-versions` adds available numeric host versions for Java, Node.js and Python, and the highest versioned Flyway SQL filename in a single detected `src/main/resources/db/migration` directory under the root or a local build context. Multiple migration folders are ambiguous and skipped. This describes checkout files only. Verify applied database migrations separately. Review the preview before sharing. File names, SQL, credentials, local paths and variable values stay on your machine.
 
 ## Environment doctor
 

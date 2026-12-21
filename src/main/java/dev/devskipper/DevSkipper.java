@@ -69,6 +69,7 @@ public final class DevSkipper implements Runnable {
         Map<String,String> env = File.separatorChar=='\\' ? new TreeMap<>(String.CASE_INSENSITIVE_ORDER) : new HashMap<>();
         env.putAll(System.getenv());
         env.remove("DEVSKIPPER_SYNC_KEY");
+        env.remove("DEVSKIPPER_BASELINE_KEY");
         return env;
     }
 
@@ -116,11 +117,104 @@ public final class DevSkipper implements Runnable {
         return v.problems(issues);
     }
 
+    @Command(name="setup", mixinStandardHelpOptions=true,
+            description="Onboard this checkout from devskipper.yaml and the local Compose graph.")
+    int setup(@Parameters(arity="0..1",paramLabel="SERVICE") String target,
+              @Option(names={"--dry-run","--preview"},description="Review setup without writing files or starting containers.") boolean preview,
+              @Option(names="--approve-jobs",description="Approve the listed migration and development data services.") boolean approveJobs) throws IOException {
+        var src=source();
+        var setup=Setup.load(src.file,src.model,target);
+        var out=view();
+        setup.describe(out);
+        var env=projectEnvironment();
+        var tools=new Toolchains(src.file.root(),env,new Doctor());
+        var versions=new LinkedHashMap<String,String>();
+        setup.requirements().keySet().forEach(name->versions.put(name,tools.installed(name)));
+        var failures=setup.requirementsFailed(versions);
+        var diagnosis=Doctor.inspect(directory,files,profiles,projectName,setup.target(),preview,false,env);
+        diagnosis.print(out,false,false);
+        for (String error:failures) out.line("  Required tool missing or incompatible  "+error);
+        boolean blocked=!failures.isEmpty() || diagnosis.report().checks().stream()
+                .anyMatch(c->c.severity().equals("error") && !c.code().startsWith("tool.") &&
+                        !c.code().equals("runtime.stopped"));
+        if (!diagnosis.report().changes().isEmpty()) {
+            out.line("  Proposed .env  "+String.join(", ",diagnosis.report().changes()));
+            if (!preview && System.console()!=null) {
+                out.line("  Destination  "+diagnosis.plan().destination());
+                if (diagnosis.apply(()->"yes".equalsIgnoreCase(
+                        System.console().readLine("Create this missing .env? Type yes to confirm [no] ")))) {
+                    out.line("  Created .env. Fill in any commented names and run setup again.");
+                    return 1;
+                }
+            }
+        }
+        if (preview) {
+            setup.links().forEach((label,url)->out.line("  Planned "+label+"  "+url));
+            out.line("  Preview only. No files written or containers changed.");
+            return blocked ? 1 : 0;
+        }
+        if (blocked) throw new Problem("Resolve the setup errors and run setup again. No containers started.");
+        setup.approve(approveJobs,()->System.console()!=null && "yes".equalsIgnoreCase(
+                System.console().readLine("Allow the listed jobs to change development data? Type yes to confirm [no] ")));
+        var refreshed=source();
+        if (!setup.equals(Setup.load(refreshed.file,refreshed.model,target)) || !refreshed.file.equals(src.file)
+                || !refreshed.model.equals(src.model)) throw new Problem("Setup changed. Review the new preview before starting.");
+        var cli=src.compose();
+        var resolved=cli.resolve().inDeclarationOrder(src.model);
+        setup.verify(resolved);
+        try (var engine=src.engine(cli); var store=src.store(cli)) {
+            new Workflow(resolved,engine,store,out::line).up(setup.target(),Duration.ofSeconds(setup.timeout()),
+                    false,setup.requireHealthy());
+        }
+        out.line("  Setup complete  "+setup.target());
+        setup.links().forEach((label,url)->out.line("  "+label+"  "+url));
+        out.line("  Release with devskipper down "+setup.target()+" using the same Compose options.");
+        return 0;
+    }
+
+    @Command(name="compare", mixinStandardHelpOptions=true,
+            description="Compare locally with an exported JSON baseline or a team's pinned snapshot. Nothing is uploaded.")
+    int compare(@Option(names="--against", required=true, paramLabel="team|FILE") String against,
+                @Option(names="--url",description="Workspace origin for team comparison.") String origin,
+                @Option(names="--offline",description="Use a local file and skip Docker state.") boolean offline,
+                @Option(names="--check",description="Exit 1 when a difference is found.") boolean check,
+                @Option(names="--json",description="Print differences and unknown fields as JSON.") boolean machine) throws IOException {
+        var src=source();
+        src.model.plan(null);
+        CloudSync.Capture baseline;
+        if ("team".equals(against)) {
+            if (offline) throw new Problem("For offline comparison use --against path/to/baseline.json.");
+            String url=origin==null?System.getenv().getOrDefault("DEVSKIPPER_URL","http://127.0.0.1:8787"):origin;
+            String key=System.getenv("DEVSKIPPER_BASELINE_KEY");
+            if ((key==null || key.isBlank()) && System.console()!=null) {
+                var value=System.console().readPassword("Read-only baseline key for %s (hidden): ",CloudSync.endpoint(url).resolve("/api/baseline"));
+                if (value!=null) { key=new String(value).strip(); Arrays.fill(value,'\0'); }
+            }
+            baseline=Comparison.fetch(url,key);
+        } else {
+            if (origin!=null) throw new Problem("Use --url only with --against team.");
+            baseline=Comparison.read(directory.resolve(against));
+        }
+        Map<String,Engine.Instance> states=Map.of();
+        if (!offline) {
+            try (var engine=src.engine(src.compose())) { states=engine.snapshot(); }
+            catch (Problem | com.github.dockerjava.api.exception.DockerException e) {
+                spec.commandLine().getErr().println("Live status unavailable. Runtime health remains unverified.");
+            }
+        }
+        var local=CloudSync.metadata(src.model,states);
+        if (!baseline.versions().isEmpty()) local=local.withVersions(Versions.read(src.file,src.model,projectEnvironment()));
+        var comparison=Comparison.compare(baseline,local);
+        if (machine) json(comparison); else comparison.print(view());
+        return check && !comparison.differences().isEmpty()?1:0;
+    }
+
     @Command(name="sync", mixinStandardHelpOptions=true,
             description="Review and send selected stack metadata to your workspace. No commands are received.")
     int sync(@Option(names="--url", description="Cloud origin. Defaults to DEVSKIPPER_URL or http://127.0.0.1:8787.") String origin,
              @Option(names="--dry-run", description="Print only the upload payload and exit. No key or server required.") boolean preview,
              @Option(names="--offline", description="Skip Docker Engine health checks.") boolean offline,
+             @Option(names="--with-versions", description="Include numeric local tool and Flyway file versions.") boolean withVersions,
              @Option(names="--watch", description="Send changes every 30s and check in every five minutes.") boolean watch,
              @Option(names="--yes", description="Approve upload without prompting. Requires DEVSKIPPER_SYNC_KEY.") boolean yes) throws IOException {
         String url = origin == null ? System.getenv().getOrDefault("DEVSKIPPER_URL", "http://127.0.0.1:8787") : origin;
@@ -135,7 +229,8 @@ public final class DevSkipper implements Runnable {
                     spec.commandLine().getErr().println("Docker unavailable or project mismatch. Health is unknown.");
                 }
             }
-            return CloudSync.metadata(src.model, state);
+            var capture=CloudSync.metadata(src.model, state);
+            return withVersions?capture.withVersions(Versions.read(src.file,src.model,projectEnvironment())):capture;
         },url,preview,watch,yes,spec.commandLine().getOut());
         return 0;
     }

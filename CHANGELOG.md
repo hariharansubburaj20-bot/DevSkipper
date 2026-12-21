@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+## 0.5.0 - 2026-12-21
+
+### Team productivity
+
+- Run `devskipper setup` from a checkout. Review requirements, health checks and Compose jobs with `--dry-run`. Migrations and development data jobs require approval.
+- Use `compare --against team` or a baseline file for prioritized local differences, JSON output and optional CI checks.
+- Opt into numeric toolchain and Flyway checkout versions with `sync --with-versions`. Ordinary sync retains the previous payload.
+- The Windows package includes a working devskipper.yaml example.
+
 ## 0.4.0 - 2026-12-20
 
 ### Environment doctor

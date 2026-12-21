@@ -1,6 +1,6 @@
 [CmdletBinding()]
 param(
-    [ValidatePattern('^\d+\.\d+\.\d+$')][string]$Version = '0.4.0',
+    [ValidatePattern('^\d+\.\d+\.\d+$')][string]$Version = '0.5.0',
     [string]$InstallRoot = (Join-Path $env:LOCALAPPDATA 'Programs\DevSkipper\CLI'),
     [string]$AssetDirectory,
     [switch]$AddToPath
@@ -35,7 +35,16 @@ try {
     [IO.Compression.ZipFile]::ExtractToDirectory($archive,$unpacked)
     $check = & (Join-Path $unpacked 'DevSkipper\DevSkipper.exe') --version
     if ($LASTEXITCODE -or $check -cne "DevSkipper $Version") { throw 'Unexpected CLI version.' }
-    [IO.Directory]::Move($unpacked,$dest)
+    # Windows may hold the launcher briefly after the version check exits.
+    for ($attempt = 0; ; $attempt++) {
+        try {
+            [IO.Directory]::Move($unpacked,$dest)
+            break
+        } catch [UnauthorizedAccessException], [IO.IOException] {
+            if ($attempt -ge 5 -or (Test-Path -LiteralPath $dest)) { throw }
+            Start-Sleep -Milliseconds (150 * ($attempt + 1))
+        }
+    }
 } finally {
     $checked = (Resolve-Path -LiteralPath $stage).ProviderPath
     if ([IO.Path]::GetDirectoryName($checked) -eq $root.TrimEnd('\') -and

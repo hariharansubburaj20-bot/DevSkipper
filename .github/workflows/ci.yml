@@ -35,6 +35,9 @@ jobs:
           grep -F 'devskipper.doctor.v1' "$RUNNER_TEMP/doctor.json"
           if JAVA_HOME=/missing ./devskipper doctor --tools-only --json > "$RUNNER_TEMP/invalid-home.json"; then exit 1; fi
           grep -F 'tool.java_home' "$RUNNER_TEMP/invalid-home.json"
+          ./devskipper -C examples/trading setup --dry-run
+          ./devskipper -C examples/trading sync --offline --dry-run --with-versions > "$RUNNER_TEMP/ref.json"
+          ./devskipper -C examples/trading compare --against "$RUNNER_TEMP/ref.json" --offline --check
           git diff --exit-code
       - name: Verify shell installer and reject damaged downloads
         run: |

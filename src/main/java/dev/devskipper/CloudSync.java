@@ -17,7 +17,12 @@ final class CloudSync {
 
     record Node(String name, String kind, String version, List<String> ports, List<String> deps,
                 boolean check, String state, long missing) {}
-    record Capture(List<Node> services) {}
+    record Capture(List<Node> services,
+                   @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_EMPTY)
+                   Map<String,String> versions) {
+        Capture(List<Node> services) { this(services,Map.of()); }
+        Capture withVersions(Map<String,String> details) { return new Capture(services,details); }
+    }
     interface Reader { Capture snapshot() throws IOException; }
 
     static Capture metadata(Project p, Map<String,Engine.Instance> status) {

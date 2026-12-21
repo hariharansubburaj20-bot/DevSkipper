@@ -145,6 +145,21 @@ final class Toolchains {
                 "Select a compatible JDK in JAVA_HOME and PATH. Verify java -version and javac -version.");
     }
 
+    String installed(String tool) {
+        if (!tool.equals("java")) return versions.computeIfAbsent(tool, this::probe);
+        try {
+            String home=env.getOrDefault("JAVA_HOME","");
+            if (!home.isBlank()) {
+                Path path=Path.of(home);
+                if (path.isAbsolute() && Files.isRegularFile(path.resolve("bin").resolve(executable("java"))))
+                    return release(path);
+                return "";
+            }
+            Path binary=program("java");
+            return binary==null || binary.getParent()==null ? "" : release(binary.getParent().getParent());
+        } catch (InvalidPathException e) { return ""; }
+    }
+
     private String release(Path dir) {
         if (dir==null) return "";
         try {

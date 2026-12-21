@@ -23,6 +23,10 @@ final class Workflow {
     }
 
     void up(String target, Duration timeout, boolean restart) {
+        up(target,timeout,restart,false);
+    }
+
+    void up(String target, Duration timeout, boolean restart, boolean requireTargetHealth) {
         List<String> plan = project.plan(target);
         Map<String,Instance> before = engine.snapshot();
         var running = new HashSet<String>();
@@ -66,7 +70,8 @@ final class Workflow {
                     owned.put(key, item);
                     store.save();
                 }
-                boolean requireCheck = needsHealth.contains(key) || project.service(key).healthcheck();
+                boolean requireCheck = needsHealth.contains(key) || project.service(key).healthcheck()
+                        || (requireTargetHealth && key.equals(target));
                 String status = waitFor(item.id(), timeout, job, requireCheck);
                 report.accept("  " + key + "  " + status);
             } catch (Problem e) {

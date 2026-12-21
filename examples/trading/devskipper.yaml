@@ -1,0 +1,7 @@
+version: 1
+target: trade-service
+timeout: 180
+requireHealthy: true
+links:
+  app: http://127.0.0.1:18080/
+  docs: http://127.0.0.1:18080/actuator/health
