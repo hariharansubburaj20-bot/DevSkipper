@@ -1,6 +1,6 @@
 #!/bin/sh
 set -eu
-version=${VERSION:-0.3.0}
+version=${VERSION:-0.4.0}
 prefix=${PREFIX:-"$HOME/.local"}
 printf '%s\n' "$version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$' || exit 2
 case "$version" in *[!0-9.]*) exit 2 ;; esac

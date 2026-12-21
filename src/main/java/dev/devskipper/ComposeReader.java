@@ -18,8 +18,12 @@ final class ComposeReader {
     }
 
     static Project offline(ProjectFile file, String name, Map<String,String> shell) throws IOException {
-        var env = new Environment(file.root(), shell);
         JsonNode yaml = file.needsCompose() ? ComposeCli.merge(file, name) : YamlDocument.read(file.path());
+        return offline(file, name, shell, yaml);
+    }
+
+    static Project offline(ProjectFile file, String name, Map<String,String> shell, JsonNode yaml) throws IOException {
+        var env = new Environment(file.root(), shell);
         var issues = new LinkedHashSet<String>();
         if (name == null) name = env.expand(env.projectName(yaml.path("name").asText(file.defaultName())), issues);
         if (!issues.isEmpty()) throw new Problem(issues.getFirst());

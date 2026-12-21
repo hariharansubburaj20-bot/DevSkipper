@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+## 0.4.0 - 2026-12-20
+
+### Environment doctor
+
+- Check Java, JAVA_HOME, Maven and Gradle launchers, Node.js and Python against local manifests. Use `doctor --tools-only` without Docker.
+- Trace unhealthy dependencies, configuration failures and port conflicts to affected services. See an available alternative for supported host port conflicts.
+- Use `doctor --json` for a local report or `fix --preview` for guided remedies. Only interactive `fix --apply` can create a missing .env after approval. Existing files stay intact.
+- The source launchers can fall back to Java on PATH when JAVA_HOME points to a missing installation.
+
 ## 0.3.0 - 2026-12-20
 
 ### Added

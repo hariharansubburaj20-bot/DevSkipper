@@ -67,6 +67,8 @@ try {
     $installed = Join-Path $testRoot "$version\DevSkipper"
     $preview = & "$installed\DevSkipper.exe" -C "$installed\examples\trading" sync --offline --dry-run
     if ($LASTEXITCODE -or ($preview | ConvertFrom-Json).services.Count -ne 3) { throw 'Installed sync preview failed.' }
+    $report = & "$installed\DevSkipper.exe" -C "$installed\examples\trading" doctor --offline --json
+    if ($LASTEXITCODE -or ($report | ConvertFrom-Json).schema -ne 'devskipper.doctor.v1') { throw 'Installed doctor failed.' }
     Write-Host "Ready in $dist"
 } finally {
     Pop-Location

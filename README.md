@@ -6,16 +6,16 @@ Run a single local microservice with its required Compose dependencies. Inspect 
 
 ## Install the CLI
 
-Download the [Windows x64 ZIP, Java JAR and checksums](https://github.com/hariharansubburaj20-bot/DevSkipper/releases/tag/v0.3.0). Alternatively, download and review one of the following installer scripts from the same tag. Each verifies the release SHA-256 before installing.
+Download the [Windows x64 ZIP, Java JAR and checksums](https://github.com/hariharansubburaj20-bot/DevSkipper/releases/tag/v0.4.0). Alternatively, download and review one of the following installer scripts from the same tag. Each verifies the release SHA-256 before installing.
 
-**Windows x64** · [install.ps1](https://raw.githubusercontent.com/hariharansubburaj20-bot/DevSkipper/v0.3.0/scripts/install.ps1) includes a bundled runtime in the installed ZIP. Run from the download folder. Omit `-AddToPath` to leave your user PATH unchanged. Change the destination to suit your machine.
+**Windows x64** · [install.ps1](https://raw.githubusercontent.com/hariharansubburaj20-bot/DevSkipper/v0.4.0/scripts/install.ps1) includes a bundled runtime in the installed ZIP. Run from the download folder. Omit `-AddToPath` to leave your user PATH unchanged. Change the destination to suit your machine.
 
 ```powershell
 .\install.ps1 -InstallRoot 'D:\Tools\DevSkipper' -AddToPath
 devskipper --version
 ```
 
-**Linux and macOS** · [install.sh](https://raw.githubusercontent.com/hariharansubburaj20-bot/DevSkipper/v0.3.0/scripts/install.sh) requires Java 21 and curl. Run from the download folder.
+**Linux and macOS** · [install.sh](https://raw.githubusercontent.com/hariharansubburaj20-bot/DevSkipper/v0.4.0/scripts/install.sh) requires Java 21 and curl. Run from the download folder.
 
 ```sh
 sh ./install.sh
@@ -91,7 +91,8 @@ Replace `api` with a name from `init`. Press Ctrl+C to leave the log stream. Use
 | `sync [--url ORIGIN] [--dry-run] [--offline] [--watch] [--yes]` | Review and optionally send metadata to your workspace. |
 | `init [--details] [--json]` | Read local YAML and list service types, declared ports, dependencies and health checks. Details include image, container, environment key names, networks, mount targets, Compose profiles and Spring Boot hints. Writes no project files. |
 | `plan SERVICE [--json]` | Show the required subgraph in dependency order and each readiness condition. Works offline, as does `up SERVICE --dry-run`. |
-| `doctor [SERVICE]` | Check variables, build and environment files, dependency configuration, Docker availability, active health failures and fixed host ports. |
+| `doctor [SERVICE] [--offline] [--json]` | Trace toolchain, configuration, runtime and port problems to affected services. Use `--tools-only` for the current project directory. |
+| `fix [SERVICE] [--preview] [--offline] [--json]` | Review guided fixes. Use `--apply` instead of preview or JSON to approve a new .env interactively. |
 | `up SERVICE [--timeout 120]` | Validate with Compose, create missing containers, start dependencies first and wait for readiness. Timeout is in seconds per container after start. |
 | `status [SERVICE] [--json]` | Show running state, health, last exit code, ownership and configured ports. A service filter includes its dependencies. Alias `health`. |
 | `logs SERVICE` or `logs --all` | Read stdout and stderr with service prefixes. Add `--tail N` or `--follow`. Defaults to 100 lines per container. Streams are interleaved by arrival. Logs can contain application secrets. |
@@ -99,6 +100,33 @@ Replace `api` with a name from `init`. Press Ctrl+C to leave the log stream. Use
 | `down SERVICE` | Release a workflow in reverse dependency order. Keep pre-existing running containers and shared dependencies. Containers, networks, images and volumes stay on disk. |
 
 Use `-C DIR` to set the starting directory, `-f FILE` to specify a file relative to it, and `-p NAME` to select an isolated Compose project name. Use the same options throughout a workflow. Discovery searches the nearest directory first, then its parents. Each directory is checked for `compose.yaml`, `compose.yml`, `docker-compose.yaml` and `docker-compose.yml` in that order. Use `--help` for command syntax and `--no-color` for plain output. Exit codes are 0 for success, 1 for diagnostics or runtime problems and 2 for syntax errors.
+
+## Environment doctor
+
+Run these commands in your project. A service name limits diagnostics to that service and its required dependencies. Without a name, the doctor checks every selected service. Use the same `-C`, `-p`, `-f` and `--profile` options as your workflow.
+
+```sh
+devskipper doctor
+devskipper doctor trade-service --offline
+devskipper doctor --tools-only
+devskipper doctor --json
+devskipper fix --preview
+```
+
+**Read the evidence first.** The doctor checks the dependency graph, project files, required variables, Compose validation, local Docker status, container health and fixed host ports. A finding lists the downstream services it may affect. A running container without a confirmed health check is reported separately. A completed one-shot dependency with exit code zero is a successful job. Port alternatives are tested on the same address and protocol and can become unavailable later.
+
+**Check your build tools.** The doctor inspects the project root and selected local service folders within it. It also works in a standalone project with a supported manifest. Use `-C path/to/service doctor --tools-only` for a specific folder. Host build tools are optional if you build entirely in Docker. These findings do not block `up`.
+
+- Java checks read JDK release metadata for `JAVA_HOME` and PATH, look for the compiler and detect Maven or Gradle launchers. Common numeric POM properties and Gradle compatibility levels give a minimum. A Gradle toolchain or `.java-version` pins the major version. If Maven reports an invalid `JAVA_HOME`, set it to the JDK directory containing `bin`. Open a new terminal and run `java -version` and `javac -version`. The Windows bundle can inspect the host even when the host JDK is missing.
+- Node.js uses `package.json` engines, `.nvmrc` and `.node-version`. Python uses `pyproject.toml`, `.python-version` and `requirements.txt`. Checks query installed binaries on PATH with a short timeout. They never run a project wrapper, install packages or execute a build.
+- Numeric pins, comparison operators and simple combined bounds are supported. Version-manager aliases and complex ranges may require manual review. Dynamic builds, inherited properties and container-only runtimes are outside this check.
+- `--offline` skips the Docker Engine, live Compose validation and host port binding. Multiple files still require Docker Compose for merging. Offline mode still checks manifest requirements, missing variables and duplicate declarations.
+
+**Preview before writing.** `fix` defaults to a read-only preview. For single-file projects, it can propose a new `.env` with commented placeholders and numeric port assignments for eligible default mappings such as `"${API_PORT:-8080}:80"`. Assignments require one reference to a dedicated, unset port key. Port literals, shared variables, existing files, multi-file overlays and system settings require manual changes.
+
+Run `devskipper fix --apply` with the same options to see the proposal again. Type `yes` at the terminal prompt to create the file. No file is replaced. Review commented keys and supply values locally. Keep `.env` out of Git. Re-run `devskipper doctor` to verify the result. No containers are started or stopped by either command.
+
+The `devskipper.doctor.v1` JSON includes local variable **names**, service names and findings. Treat the report as private. Sync never uploads doctor reports. Doctor and preview exit with 1 for errors and 0 for warnings or clean results. A successful file creation returns 0, even if manual steps remain.
 
 ## Compose overrides and profiles
 

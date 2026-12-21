@@ -1,6 +1,6 @@
 [CmdletBinding()]
 param(
-    [ValidatePattern('^\d+\.\d+\.\d+$')][string]$Version = '0.3.0',
+    [ValidatePattern('^\d+\.\d+\.\d+$')][string]$Version = '0.4.0',
     [string]$InstallRoot = (Join-Path $env:LOCALAPPDATA 'Programs\DevSkipper\CLI'),
     [string]$AssetDirectory,
     [switch]$AddToPath

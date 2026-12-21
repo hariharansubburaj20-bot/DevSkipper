@@ -64,10 +64,17 @@ public final class DevSkipper implements Runnable {
         DockerEngine engine(ComposeCli cli) { return new DockerEngine(cli, file, model.name()); }
     }
 
+    private static Map<String,String> projectEnvironment() {
+        // Windows may enumerate Path with mixed case despite case-insensitive lookups.
+        Map<String,String> env = File.separatorChar=='\\' ? new TreeMap<>(String.CASE_INSENSITIVE_ORDER) : new HashMap<>();
+        env.putAll(System.getenv());
+        env.remove("DEVSKIPPER_SYNC_KEY");
+        return env;
+    }
+
     private Source source() throws IOException {
         ProjectFile found = ProjectFile.select(directory, files, profiles);
-        var env = new HashMap<>(System.getenv());
-        env.remove("DEVSKIPPER_SYNC_KEY");
+        var env = projectEnvironment();
         return new Source(found, ComposeReader.offline(found, projectName, env));
     }
 
@@ -133,33 +140,43 @@ public final class DevSkipper implements Runnable {
         return 0;
     }
 
-    @Command(name="doctor", mixinStandardHelpOptions=true, description="Check configuration, Docker, dependency health and host ports.")
-    int doctor(@Parameters(arity="0..1", paramLabel="SERVICE") String target) throws IOException {
-        var src = source();
-        var v = view();
-        var order = src.model.plan(target);
-        v.header(src.file,src.model,"diagnostics");
-        var issues = src.model.issues(order);
-        Set<String> running = new HashSet<>();
-        Project p = src.model;
-        try {
-            var cli = src.compose();
-            try (var engine = src.engine(cli)) {
-                v.line("  OK  Local Docker Engine");
-                engine.snapshot().forEach((key, item) -> {
-                    if (item.active()) running.add(key);
-                    if (order.contains(key) && Set.of("paused","restarting","dead").contains(item.state()))
-                        issues.add(key + " • Container is " + item.state() + ". Check status and logs.");
-                    if (order.contains(key) && item.active() && "unhealthy".equals(item.health()))
-                        issues.add(key + " • Unhealthy. Inspect logs " + key + ".");
-                });
-                p = cli.resolve().inDeclarationOrder(src.model);
-                v.line("  OK  Compose configuration");
-            }
-        } catch (Problem e) { issues.add(e.getMessage()); }
-        issues.addAll(Ports.check(p, p.plan(target), running));
-        if (issues.isEmpty()) v.line("  OK  No configuration or fixed host port conflicts detected.");
-        return v.problems(issues);
+    @Command(name="doctor", mixinStandardHelpOptions=true, description="Diagnose local toolchains, Compose dependencies, health and host ports.")
+    int doctor(@Parameters(arity="0..1", paramLabel="SERVICE") String target,
+               @Option(names="--json", description="Print a local diagnostic report as JSON.") boolean machine,
+               @Option(names="--offline", description="Skip live Docker and occupied host port probes.") boolean offline,
+               @Option(names="--tools-only", description="Check local build tools in the selected directory without Compose.") boolean tools) throws IOException {
+        return diagnose(target, machine, offline, tools, false, false);
+    }
+
+    @Command(name="fix", mixinStandardHelpOptions=true, description="Preview guided fixes. File creation requires --apply and interactive approval.")
+    int fix(@Parameters(arity="0..1", paramLabel="SERVICE") String target,
+            @Option(names="--preview", description="Explain each proposed change without writing (default).") boolean preview,
+            @Option(names="--apply", description="Ask before creating a missing .env. Never replace existing files.") boolean apply,
+            @Option(names="--json", description="Print the preview as JSON.") boolean machine,
+            @Option(names="--offline", description="Skip live Docker and occupied host port probes.") boolean offline) throws IOException {
+        if (apply && (preview || machine)) throw new Problem("Use --apply alone after reviewing the preview.");
+        return diagnose(target, machine, offline, false, true, apply);
+    }
+
+    private int diagnose(String target, boolean machine, boolean offline, boolean tools,
+                         boolean fix, boolean apply) throws IOException {
+        if (tools && (target!=null || !files.isEmpty() || !profiles.isEmpty() || projectName!=null))
+            throw new Problem("--tools-only checks the directory selected by -C. Omit Compose options and service names.");
+        var env = projectEnvironment();
+        var result = Doctor.inspect(directory, files, profiles, projectName, target, offline, tools, env);
+        if (machine) json(result.report());
+        else result.print(view(), fix, apply);
+        if (apply && !result.report().changes().isEmpty()) {
+            var console = System.console();
+            if (console == null) throw new Problem("Interactive confirmation required. Use fix --preview in automation.");
+            view().line("  Destination  " + result.plan().destination());
+            boolean written = result.apply(() -> "yes".equalsIgnoreCase(
+                    console.readLine("Create the .env shown above? Type yes to confirm [no] ")));
+            view().line(written ? "  Created .env. Review it, fill in any commented keys and run doctor again."
+                    : "  Cancelled. No changes made.");
+            if (written) return 0;
+        }
+        return result.report().hasErrors() ? 1 : 0;
     }
 
     @Command(name="status", aliases="health", mixinStandardHelpOptions=true, description="Show container state, health and ownership.")

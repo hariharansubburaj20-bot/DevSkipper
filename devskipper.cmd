@@ -1,7 +1,7 @@
 @echo off
 setlocal
 set "DS_JAVA=java"
-if defined JAVA_HOME set "DS_JAVA=%JAVA_HOME%\bin\java.exe"
+if defined JAVA_HOME if exist "%JAVA_HOME%\bin\java.exe" set "DS_JAVA=%JAVA_HOME%\bin\java.exe"
 if exist "%USERPROFILE%\.jdks" (
   for /d %%J in ("%USERPROFILE%\.jdks\*21*") do if exist "%%~fJ\bin\java.exe" set "DS_JAVA=%%~fJ\bin\java.exe"
 )

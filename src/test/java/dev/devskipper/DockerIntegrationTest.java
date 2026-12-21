@@ -66,6 +66,11 @@ class DockerIntegrationTest {
                     var before = engine.snapshot();
                     assertEquals(Set.of("db","app"),before.keySet());
                     assertEquals("healthy",before.get("app").health());
+                    var report = Doctor.inspect(dir,List.of(),List.of(),name,"app",false,false,
+                            System.getenv()).report();
+                    assertFalse(report.hasErrors(),report.toString());
+                    assertEquals(2,report.checks().stream().filter(x->x.code().equals("runtime.healthy")).count());
+                    assertTrue(report.checks().stream().noneMatch(x->x.service().equals("extra")));
                     flow.up("app",timeout,true);
                     assertFalse(engine.snapshot().get("app").sameRun(before.get("app")));
                     flow.down("app");

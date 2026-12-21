@@ -58,37 +58,80 @@ final class Ports {
         catch (UnknownHostException e) { return false; }
     }
 
+    record Conflict(String service, Port port, String owner) {
+        String reason() {
+            return owner == null ? "is in use or unavailable. Check the listener or change the host binding."
+                    : "also published by " + owner + ". Change one host port.";
+        }
+    }
+
     static List<String> check(Project project, List<String> plan, Set<String> running) {
-        List<String> issues = new ArrayList<>();
+        return conflicts(project, plan, running).stream().map(c -> c.service + " • Port "
+                + c.port.published() + "/" + c.port.protocol() + " " + c.reason()).toList();
+    }
+
+    static List<Conflict> conflicts(Project project, List<String> plan, Set<String> running) {
+        return conflicts(project, plan, running, true);
+    }
+
+    static List<Conflict> conflicts(Project project, List<String> plan, Set<String> running, boolean probe) {
+        List<Conflict> issues = new ArrayList<>();
         Map<Port, String> planned = new LinkedHashMap<>();
         for (String name : plan) {
             for (Port p : project.service(name).ports()) {
                 if (p.published().isEmpty() || p.published().equals("0") || p.published().contains("-")) continue;
-                String label = name + " • Port " + p.published() + "/" + p.protocol();
+                String other = null;
                 for (var entry : planned.entrySet()) {
-                    Port other = entry.getKey();
-                    if (other.published().equals(p.published()) && other.protocol().equals(p.protocol())
-                            && (wildcard(p) || wildcard(other) || p.address().equals(other.address()))) {
-                        issues.add(label + " also published by " + entry.getValue() + ". Change one host port.");
+                    Port previous = entry.getKey();
+                    if (Integer.parseInt(previous.published()) == Integer.parseInt(p.published())
+                            && previous.protocol().equals(p.protocol())
+                            && (wildcard(p) || wildcard(previous) || p.address().equals(previous.address()))) {
+                        other = entry.getValue();
+                        break;
                     }
                 }
                 planned.put(p, name);
-                if (running.contains(name) || p.protocol().equals("sctp")) continue;
-                try {
-                    int port = Integer.parseInt(p.published());
-                    InetSocketAddress socket = wildcard(p) ? new InetSocketAddress(port)
-                            : new InetSocketAddress(InetAddress.getByName(p.address()), port);
-                    if ("udp".equals(p.protocol())) {
-                        try (var udp = new DatagramSocket(null)) { udp.setReuseAddress(false); udp.bind(socket); }
-                    } else {
-                        try (var tcp = new ServerSocket()) { tcp.setReuseAddress(false); tcp.bind(socket); }
-                    }
-                } catch (IOException ex) {
-                    issues.add(label + " is in use or unavailable. Check the listener or change the host binding.");
-                }
+                if (other != null) issues.add(new Conflict(name, p, other));
+                else if (probe && !running.contains(name) && !p.protocol().equals("sctp")
+                        && !available(p, Integer.parseInt(p.published())))
+                    issues.add(new Conflict(name, p, null));
             }
         }
         return issues;
+    }
+
+    static boolean available(Port p, int port) {
+        try {
+            InetSocketAddress socket = wildcard(p) ? new InetSocketAddress(port)
+                    : new InetSocketAddress(InetAddress.getByName(p.address()), port);
+            if ("udp".equals(p.protocol())) {
+                try (var udp = new DatagramSocket(null)) { udp.setReuseAddress(false); udp.bind(socket); }
+            } else if ("tcp".equals(p.protocol())) {
+                try (var tcp = new ServerSocket()) { tcp.setReuseAddress(false); tcp.bind(socket); }
+            } else return false;
+            return true;
+        } catch (IOException | SecurityException ex) { return false; }
+    }
+
+    // Exclude declared ranges and other suggestions as well as ports already bound on this host.
+    static int suggest(Project project, Port p, Set<Integer> proposed) {
+        int blocked = Integer.parseInt(p.published());
+        for (int i=1; i<=32; i++) {
+            int first = Math.max(blocked, 1023);
+            int next = first+i > 65535 ? first-i : first+i;
+            if (next < 1024 || proposed.contains(next)) continue;
+            boolean used = project.services().values().stream().flatMap(s -> s.ports().stream())
+                    .anyMatch(other -> {
+                        if (other.published().isEmpty()) return false;
+                        var range = other.published().split("-");
+                        return next >= Integer.parseInt(range[0]) && next <= Integer.parseInt(range[range.length-1]);
+                    });
+            if (!used && available(p, next)) {
+                proposed.add(next);
+                return next;
+            }
+        }
+        return 0;
     }
 
     private static boolean wildcard(Port p) {

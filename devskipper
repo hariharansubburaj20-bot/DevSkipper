@@ -8,4 +8,6 @@ if [ ! -r "$jar" ]; then
   exit 1
 fi
 java_home=${DEVSKIPPER_JAVA_HOME:-${JAVA_HOME:-}}
+# Let doctor diagnose a stale JAVA_HOME using a working Java on PATH.
+if [ -z "${DEVSKIPPER_JAVA_HOME:-}" ] && [ ! -x "$java_home/bin/java" ]; then java_home=; fi
 exec "${java_home:+$java_home/bin/}java" -jar "$jar" "$@"
